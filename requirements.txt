@@ -1,0 +1,12 @@
+livekit-api>=1.1.0
+livekit-agents>=1.5.14
+livekit-plugins-openai>=1.5.14
+livekit-plugins-sarvam>=1.5.14
+livekit-plugins-silero>=1.2.15
+livekit-plugins-turn-detector>=1.2.18
+fastapi>=0.115.0
+uvicorn>=0.34.0
+pydantic>=2.0.0
+python-dotenv>=1.0.0
+langfuse>=2.0.0
+opentelemetry-sdk>=1.20.0

@@ -1,0 +1,1283 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>SIP Call Handler</title>
+    <script src="https://cdn.jsdelivr.net/npm/livekit-client@2/dist/livekit-client.umd.js"></script>
+    <style>
+        * { margin: 0; padding: 0; box-sizing: border-box; }
+        body { font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif; background: #1a1a2e; color: #eee; min-height: 100vh; display: flex; flex-direction: column; align-items: center; padding: 2rem; }
+        h1 { margin-bottom: 1rem; color: #e94560; }
+        .status { padding: 0.5rem 1rem; border-radius: 8px; margin-bottom: 1.5rem; font-size: 0.9rem; }
+        .status.connected { background: #16213e; border: 1px solid #0f3460; }
+        .status.disconnected { background: #3d0000; border: 1px solid #e94560; }
+        .status.in-call { background: #0a3d0a; border: 1px solid #4ecca3; }
+        #incoming-calls { width: 100%; max-width: 500px; }
+        .call-card { background: #16213e; border: 1px solid #0f3460; border-radius: 12px; padding: 1.5rem; margin-bottom: 1rem; animation: pulse 2s infinite; }
+        .call-card .caller { font-size: 1.2rem; font-weight: 600; margin-bottom: 0.5rem; }
+        .call-card .room-name { font-size: 0.8rem; color: #888; margin-bottom: 1rem; }
+        .btn { padding: 0.75rem 2rem; border: none; border-radius: 8px; font-size: 1rem; cursor: pointer; font-weight: 600; transition: transform 0.1s; }
+        .btn:active { transform: scale(0.95); }
+        .btn-answer { background: #4ecca3; color: #1a1a2e; margin-right: 0.5rem; }
+        .btn-hangup { background: #e94560; color: #fff; }
+        .btn-mute { background: #0f3460; color: #eee; margin-right: 0.5rem; }
+        .btn-mute.muted { background: #e94560; }
+        .btn-record { background: #e94560; color: #fff; margin-right: 0.5rem; }
+        .btn-record.recording { background: #ff0000; animation: rec-blink 1s infinite; }
+        .btn-hold { background: #f0a500; color: #1a1a2e; margin-right: 0.5rem; }
+        .btn-hold.holding { background: #ff6600; animation: rec-blink 1s infinite; }
+        #call-controls { display: none; width: 100%; max-width: 500px; background: #16213e; border-radius: 12px; padding: 2rem; text-align: center; }
+        #call-controls .caller-info { font-size: 1.4rem; font-weight: 600; margin-bottom: 0.5rem; }
+        #call-controls .call-timer { font-size: 2rem; font-weight: 300; margin: 1rem 0; color: #4ecca3; }
+        #call-controls .controls { margin-top: 1rem; }
+        .rec-indicator { display: none; color: #ff0000; font-size: 0.85rem; margin-top: 0.5rem; }
+        .rec-indicator.active { display: block; }
+        #outbound-section { width: 100%; max-width: 500px; margin-top: 1.5rem; }
+        #outbound-section h2 { font-size: 1.1rem; color: #e94560; margin-bottom: 0.75rem; }
+        .outbound-form { background: #16213e; border: 1px solid #0f3460; border-radius: 12px; padding: 1.5rem; }
+        .outbound-form .form-row { margin-bottom: 1rem; }
+        .outbound-form label { display: block; font-size: 0.85rem; color: #888; margin-bottom: 0.3rem; }
+        .outbound-form input, .outbound-form select { width: 100%; padding: 0.6rem 0.8rem; border-radius: 6px; border: 1px solid #0f3460; background: #1a1a2e; color: #eee; font-size: 0.95rem; }
+        .outbound-form input:focus, .outbound-form select:focus { outline: none; border-color: #4ecca3; }
+        .btn-call { background: #4ecca3; color: #1a1a2e; width: 100%; }
+        .btn-call:disabled { background: #555; color: #999; cursor: not-allowed; }
+        .outbound-status { font-size: 0.85rem; margin-top: 0.75rem; padding: 0.5rem; border-radius: 6px; display: none; }
+        .outbound-status.success { display: block; background: #0a3d0a; border: 1px solid #4ecca3; color: #4ecca3; }
+        .outbound-status.error { display: block; background: #3d0000; border: 1px solid #e94560; color: #e94560; }
+        .outbound-status.calling { display: block; background: #16213e; border: 1px solid #f0a500; color: #f0a500; }
+        #recordings-section { width: 100%; max-width: 500px; margin-top: 2rem; }
+        #recordings-section h2 { font-size: 1.1rem; color: #e94560; margin-bottom: 0.75rem; cursor: pointer; }
+        .recording-item { background: #16213e; border: 1px solid #0f3460; border-radius: 8px; padding: 1rem; margin-bottom: 0.5rem; display: flex; justify-content: space-between; align-items: center; }
+        .recording-item .info { flex: 1; }
+        .recording-item .name { font-size: 0.9rem; font-weight: 600; word-break: break-all; }
+        .recording-item .meta { font-size: 0.75rem; color: #888; margin-top: 0.25rem; }
+        .recording-item .actions { display: flex; gap: 0.5rem; }
+        .btn-sm { padding: 0.4rem 1rem; font-size: 0.85rem; border: none; border-radius: 6px; cursor: pointer; font-weight: 600; }
+        .btn-play { background: #4ecca3; color: #1a1a2e; }
+        .btn-download { background: #0f3460; color: #eee; }
+        #log { width: 100%; max-width: 500px; margin-top: 1.5rem; font-size: 0.8rem; color: #666; max-height: 200px; overflow-y: auto; }
+        #log div { padding: 2px 0; }
+        @keyframes pulse { 0%, 100% { border-color: #0f3460; } 50% { border-color: #4ecca3; } }
+        @keyframes rec-blink { 0%, 100% { opacity: 1; } 50% { opacity: 0.5; } }
+        #agent-login { position: fixed; top: 0; left: 0; right: 0; bottom: 0; background: rgba(0,0,0,0.85); display: flex; align-items: center; justify-content: center; z-index: 100; }
+        #agent-login .login-box { background: #16213e; border: 1px solid #0f3460; border-radius: 12px; padding: 2rem; text-align: center; min-width: 300px; }
+        #agent-login input { width: 100%; padding: 0.7rem; border-radius: 6px; border: 1px solid #0f3460; background: #1a1a2e; color: #eee; font-size: 1rem; margin: 1rem 0; }
+        #agent-login button { width: 100%; }
+        .btn-transfer { background: #7b68ee; color: #fff; margin-right: 0.5rem; }
+        #transfer-panel { display: none; width: 100%; max-width: 500px; margin-top: 1rem; }
+        .transfer-card { background: #16213e; border: 1px solid #7b68ee; border-radius: 12px; padding: 1.5rem; }
+        .transfer-card h3 { color: #7b68ee; margin-bottom: 1rem; font-size: 1rem; }
+        .agent-list { max-height: 200px; overflow-y: auto; }
+        .agent-item { display: flex; justify-content: space-between; align-items: center; padding: 0.6rem 0; border-bottom: 1px solid #0f3460; }
+        .agent-item:last-child { border-bottom: none; }
+        .agent-item .agent-name { font-weight: 600; }
+        .btn-select { background: #7b68ee; color: #fff; padding: 0.4rem 1rem; border: none; border-radius: 6px; cursor: pointer; font-size: 0.85rem; }
+        .transfer-status { margin-top: 1rem; padding: 1rem; background: #1a1a2e; border-radius: 8px; text-align: center; }
+        .transfer-status .state { font-size: 1.1rem; font-weight: 600; color: #7b68ee; }
+        .transfer-status .detail { font-size: 0.85rem; color: #888; margin-top: 0.5rem; }
+        .transfer-actions { margin-top: 1rem; text-align: center; }
+        .btn-complete { background: #4ecca3; color: #1a1a2e; }
+        .btn-cancel-transfer { background: #e94560; color: #fff; }
+        #consult-notification { display: none; width: 100%; max-width: 500px; margin-bottom: 1rem; }
+        .consult-card { background: #16213e; border: 2px solid #7b68ee; border-radius: 12px; padding: 1.5rem; text-align: center; animation: pulse 1.5s infinite; }
+        .consult-card .title { font-size: 1.1rem; font-weight: 600; color: #7b68ee; margin-bottom: 0.5rem; }
+        .consult-card .info { color: #888; font-size: 0.9rem; margin-bottom: 1rem; }
+        .btn-join-consult { background: #7b68ee; color: #fff; }
+        #queue-offer-notification { display: none; width: 100%; max-width: 500px; margin-bottom: 1rem; }
+        .queue-card { background: #16213e; border: 2px solid #4ecca3; border-radius: 12px; padding: 1.5rem; text-align: center; animation: pulse 1.5s infinite; }
+        .queue-card .title { font-size: 1.1rem; font-weight: 600; color: #4ecca3; margin-bottom: 0.5rem; }
+        .queue-card .info { color: #888; font-size: 0.9rem; margin-bottom: 0.5rem; }
+        .queue-card .countdown { font-size: 1.5rem; font-weight: 300; color: #4ecca3; margin-bottom: 1rem; }
+        .btn-accept-queue { background: #4ecca3; color: #1a1a2e; }
+        .btn-decline-queue { background: #e94560; color: #fff; }
+        .btn-handoff { background: #f0a500; color: #1a1a2e; margin-right: 0.5rem; }
+        #handoff-panel { display: none; width: 100%; max-width: 500px; margin-top: 1rem; }
+        .handoff-card { background: #16213e; border: 1px solid #f0a500; border-radius: 12px; padding: 1.5rem; }
+        .handoff-card h3 { color: #f0a500; margin-bottom: 1rem; font-size: 1rem; }
+        .handoff-card input, .handoff-card select { width: 100%; padding: 0.6rem 0.8rem; border-radius: 6px; border: 1px solid #0f3460; background: #1a1a2e; color: #eee; font-size: 0.95rem; margin-bottom: 0.75rem; }
+        .handoff-card input:focus, .handoff-card select:focus { outline: none; border-color: #f0a500; }
+        .btn-dial-handoff { background: #f0a500; color: #1a1a2e; width: 100%; }
+        .btn-dial-handoff:disabled { background: #555; color: #999; cursor: not-allowed; }
+        .handoff-status { font-size: 0.85rem; margin-top: 0.5rem; padding: 0.5rem; border-radius: 6px; display: none; }
+        .handoff-status.dialing { display: block; background: #16213e; border: 1px solid #f0a500; color: #f0a500; }
+        .handoff-status.success { display: block; background: #0a3d0a; border: 1px solid #4ecca3; color: #4ecca3; }
+        .handoff-status.error { display: block; background: #3d0000; border: 1px solid #e94560; color: #e94560; }
+    </style>
+</head>
+<body>
+    <div id="agent-login">
+        <div class="login-box">
+            <h2 style="color:#7b68ee; margin-bottom:0.5rem">Agent Login</h2>
+            <p style="color:#888; font-size:0.85rem">Enter your display name to go online</p>
+            <input type="text" id="agent-name-input" placeholder="Your name (e.g. Rajesh)" autofocus>
+            <button class="btn btn-answer" onclick="agentLogin()">Go Online</button>
+        </div>
+    </div>
+    <h1>SIP Call Handler</h1>
+    <div id="status" class="status disconnected">Connecting to server...</div>
+    <div id="consult-notification">
+        <div class="consult-card">
+            <div class="title" id="consult-title">Consultation Request</div>
+            <div class="info" id="consult-info"></div>
+            <button class="btn btn-join-consult" id="btn-join-consult" onclick="joinConsultation()">Join Consultation</button>
+            <button class="btn btn-hangup" style="margin-left:0.5rem" onclick="declineConsultation()">Decline</button>
+        </div>
+    </div>
+    <div id="queue-offer-notification">
+        <div class="queue-card">
+            <div class="title" id="queue-offer-title">Incoming Transfer</div>
+            <div class="info" id="queue-offer-info"></div>
+            <div class="countdown" id="queue-offer-countdown">30</div>
+            <button class="btn btn-accept-queue" onclick="acceptQueueOffer()">Accept</button>
+            <button class="btn btn-decline-queue" style="margin-left:0.5rem" onclick="declineQueueOffer()">Decline</button>
+        </div>
+    </div>
+    <div id="incoming-calls"></div>
+    <div id="call-controls">
+        <div class="caller-info" id="active-caller"></div>
+        <div class="room-name" id="active-room"></div>
+        <div class="call-timer" id="call-timer">00:00</div>
+        <div class="rec-indicator" id="rec-indicator">REC</div>
+        <div class="controls">
+            <button class="btn btn-mute" id="btn-mute" onclick="toggleMute()">Mute</button>
+            <button class="btn btn-hold" id="btn-hold" onclick="toggleHold()">Hold</button>
+            <button class="btn btn-transfer" id="btn-transfer" onclick="openTransferPanel()">Transfer</button>
+            <button class="btn btn-handoff" id="btn-handoff" onclick="openHandoffPanel()">Handoff</button>
+            <button class="btn btn-record" id="btn-record" onclick="toggleRecording()">Record</button>
+            <button class="btn btn-hangup" onclick="hangup()">Hang Up</button>
+        </div>
+    </div>
+
+    <div id="transfer-panel">
+        <div class="transfer-card">
+            <h3 id="transfer-heading">Transfer Call</h3>
+            <div id="agent-list-container" class="agent-list"></div>
+            <div id="transfer-state" class="transfer-status" style="display:none">
+                <div class="state" id="transfer-state-text"></div>
+                <div class="detail" id="transfer-state-detail"></div>
+            </div>
+            <div class="transfer-actions" id="transfer-actions" style="display:none">
+                <button class="btn btn-complete" onclick="completeTransfer()">Complete Transfer</button>
+                <button class="btn btn-cancel-transfer" style="margin-left:0.5rem" onclick="cancelTransfer()">Cancel</button>
+            </div>
+        </div>
+    </div>
+
+    <div id="handoff-panel">
+        <div class="handoff-card">
+            <h3>Live Handoff — Dial External Number</h3>
+            <label style="font-size:0.85rem; color:#888;">SIP Trunk</label>
+            <select id="handoff-trunk"></select>
+            <label style="font-size:0.85rem; color:#888;">Phone Number</label>
+            <input type="tel" id="handoff-number" placeholder="+91XXXXXXXXXX">
+            <label style="font-size:0.85rem; color:#888;">Name (optional)</label>
+            <input type="text" id="handoff-name" placeholder="Manager">
+            <button class="btn btn-dial-handoff" id="btn-dial-handoff" onclick="dialHandoff()">Dial</button>
+            <button class="btn btn-hangup" style="width:100%; margin-top:0.5rem;" onclick="closeHandoffPanel()">Cancel</button>
+            <div class="handoff-status" id="handoff-status"></div>
+        </div>
+    </div>
+
+    <div id="outbound-section">
+        <h2>Outbound Call</h2>
+        <div class="outbound-form">
+            <div class="form-row">
+                <label>SIP Trunk</label>
+                <select id="outbound-trunk">
+                    <option value="">Loading trunks...</option>
+                </select>
+            </div>
+            <div class="form-row">
+                <label>Phone Number</label>
+                <input type="tel" id="outbound-number" placeholder="+91XXXXXXXXXX">
+            </div>
+            <div class="form-row">
+                <label>Customer Name (optional)</label>
+                <input type="text" id="outbound-name" placeholder="Customer">
+            </div>
+            <button class="btn btn-call" id="btn-outbound" onclick="makeOutboundCall()">Call</button>
+            <div class="outbound-status" id="outbound-status"></div>
+        </div>
+    </div>
+
+    <div id="recordings-section">
+        <h2 onclick="loadRecordings()">Recordings (click to refresh)</h2>
+        <div id="recordings-list"></div>
+    </div>
+
+    <div id="log"></div>
+
+    <audio id="playback-audio" style="display:none"></audio>
+
+    <script>
+    const { Room, RoomEvent, Track } = LivekitClient;
+
+    let currentRoom = null;
+    let currentRoomName = null;
+    let currentEgressId = null;
+    let ws = null;
+    let callTimer = null;
+    let callSeconds = 0;
+    let isMuted = false;
+    let isRecording = false;
+    let isOnHold = false;
+    let currentIngressId = null;
+
+    const ORCHESTRATOR_URL = location.protocol + '//' + location.hostname + ':8100';
+    let myAgentId = null;
+    let myAgentName = null;
+    let activeTransferSessionId = null;
+    let consultRoomConnection = null;
+    let pendingConsult = null;
+    let agentWsConnected = false;
+    let livekitWsUrl = null;
+    let isTransferring = false;
+
+    let pendingQueueOffer = null;
+    let queueCountdownTimer = null;
+
+    function showQueueOffer(data) {
+        if (currentRoom) {
+            fetch(ORCHESTRATOR_URL + '/api/queue/decline', {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify({ entry_id: data.entry_id }),
+            }).catch(() => {});
+            return;
+        }
+        pendingQueueOffer = data;
+        document.getElementById('queue-offer-notification').style.display = 'block';
+        document.getElementById('queue-offer-title').textContent = 'Incoming Transfer';
+        document.getElementById('queue-offer-info').textContent = 'Room: ' + data.room_name;
+        let remaining = 30;
+        document.getElementById('queue-offer-countdown').textContent = remaining;
+        if (queueCountdownTimer) clearInterval(queueCountdownTimer);
+        queueCountdownTimer = setInterval(() => {
+            remaining--;
+            document.getElementById('queue-offer-countdown').textContent = remaining;
+            if (remaining <= 0) {
+                clearInterval(queueCountdownTimer);
+                queueCountdownTimer = null;
+            }
+        }, 1000);
+    }
+
+    function hideQueueOffer() {
+        document.getElementById('queue-offer-notification').style.display = 'none';
+        pendingQueueOffer = null;
+        if (queueCountdownTimer) {
+            clearInterval(queueCountdownTimer);
+            queueCountdownTimer = null;
+        }
+    }
+
+    async function acceptQueueOffer() {
+        if (!pendingQueueOffer) return;
+        const entryId = pendingQueueOffer.entry_id;
+        hideQueueOffer();
+        try {
+            const resp = await fetch(ORCHESTRATOR_URL + '/api/queue/accept', {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify({ entry_id: entryId }),
+            });
+            const data = await resp.json();
+            log('Queue accepted — joining room: ' + data.room_name);
+            await answerCall(data.room_name, 'Transferred Call');
+        } catch (err) {
+            log('Queue accept error: ' + err.message);
+        }
+    }
+
+    async function declineQueueOffer() {
+        if (!pendingQueueOffer) return;
+        const entryId = pendingQueueOffer.entry_id;
+        hideQueueOffer();
+        try {
+            await fetch(ORCHESTRATOR_URL + '/api/queue/decline', {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify({ entry_id: entryId }),
+            });
+            log('Queue offer declined');
+        } catch (err) {
+            log('Queue decline error: ' + err.message);
+        }
+    }
+
+    // Fetch LiveKit URL once on load
+    fetch('/api/token?room=__probe__').then(r => r.json()).then(d => { livekitWsUrl = d.url; });
+
+    async function agentLogin() {
+        const name = document.getElementById('agent-name-input').value.trim();
+        if (!name) return;
+        myAgentId = 'agent-' + name.toLowerCase().replace(/\s+/g, '-') + '-' + Math.random().toString(36).slice(2, 6);
+        myAgentName = name;
+        try {
+            await fetch(ORCHESTRATOR_URL + '/api/agents/register', {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify({ agent_id: myAgentId, name: myAgentName }),
+            });
+            document.getElementById('agent-login').style.display = 'none';
+            log('Logged in as ' + myAgentName + ' (' + myAgentId + ')');
+            connectAgentWs();
+        } catch (err) {
+            log('Registration failed: ' + err.message + '. Continuing offline.');
+            document.getElementById('agent-login').style.display = 'none';
+        }
+    }
+
+    document.getElementById('agent-name-input').addEventListener('keydown', (e) => {
+        if (e.key === 'Enter') agentLogin();
+    });
+
+    window.addEventListener('beforeunload', () => {
+        if (myAgentId) {
+            navigator.sendBeacon(
+                ORCHESTRATOR_URL + '/api/agents/unregister',
+                new Blob([JSON.stringify({ agent_id: myAgentId })], { type: 'application/json' })
+            );
+        }
+    });
+
+    async function openTransferPanel() {
+        if (!currentRoomName) return;
+        const panel = document.getElementById('transfer-panel');
+        panel.style.display = 'block';
+        document.getElementById('transfer-heading').textContent = 'Transfer Call';
+        document.getElementById('transfer-state').style.display = 'none';
+        document.getElementById('transfer-actions').style.display = 'none';
+        const container = document.getElementById('agent-list-container');
+        container.innerHTML = '<div style="color:#888">Loading agents...</div>';
+        try {
+            const resp = await fetch(ORCHESTRATOR_URL + '/api/agents');
+            const agents = await resp.json();
+            const others = agents.filter(a => a.agent_id !== myAgentId);
+            if (others.length === 0) {
+                container.innerHTML = '<div style="color:#888">No other agents online</div>';
+                return;
+            }
+            container.innerHTML = others.map(a =>
+                '<div class="agent-item">' +
+                '<span class="agent-name">' + a.name + '</span>' +
+                '<button class="btn-select" onclick="initiateTransfer(\'' + a.agent_id + '\', \'' + a.name + '\')">Select</button>' +
+                '</div>'
+            ).join('');
+        } catch (err) {
+            container.innerHTML = '<div style="color:#e94560">Failed to load agents: ' + err.message + '</div>';
+        }
+    }
+
+    async function initiateTransfer(agent2Id, agent2Name) {
+        if (!currentRoomName || !myAgentId) return;
+        const container = document.getElementById('agent-list-container');
+        container.innerHTML = '';
+        const stateEl = document.getElementById('transfer-state');
+        stateEl.style.display = 'block';
+        document.getElementById('transfer-state-text').textContent = 'Putting customer on hold...';
+        document.getElementById('transfer-state-detail').textContent = '';
+
+        isTransferring = true;
+        try {
+            // Step 1: Hold
+            const holdResp = await fetch(ORCHESTRATOR_URL + '/api/transfer/hold', {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify({ call_room: currentRoomName, agent1_id: myAgentId }),
+            });
+            const holdData = await holdResp.json();
+            activeTransferSessionId = holdData.session_id;
+            const sessionId = holdData.session_id;
+            log('Transfer hold started: ' + sessionId);
+
+            // Disconnect from call room (orchestrator already removed us)
+            if (currentRoom) {
+                await currentRoom.disconnect();
+                currentRoom = null;
+            }
+
+            document.getElementById('transfer-state-text').textContent = 'Starting consultation...';
+
+            // Step 2: Consult
+            const consultResp = await fetch(ORCHESTRATOR_URL + '/api/transfer/consult', {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify({ session_id: sessionId, agent2_id: agent2Id }),
+            });
+            const consultData = await consultResp.json();
+            log('Consult room: ' + consultData.consult_room);
+
+            document.getElementById('transfer-state-text').textContent = 'Consulting with ' + agent2Name;
+            document.getElementById('transfer-state-detail').textContent = 'Waiting for ' + agent2Name + ' to join...';
+            document.getElementById('transfer-actions').style.display = 'block';
+
+            // Join consult room
+            await joinConsultRoom(consultData.consult_room, consultData.agent1_token);
+        } catch (err) {
+            isTransferring = false;
+            document.getElementById('transfer-state-text').textContent = 'Transfer failed';
+            document.getElementById('transfer-state-detail').textContent = err.message;
+            log('Transfer error: ' + err.message);
+        }
+    }
+
+    function showConsultControls(roomName, label) {
+        document.getElementById('active-caller').textContent = label;
+        document.getElementById('active-room').textContent = roomName;
+        document.getElementById('call-controls').style.display = 'block';
+        // Hide buttons that don't apply to consult rooms
+        document.getElementById('btn-hold').style.display = 'none';
+        document.getElementById('btn-transfer').style.display = 'none';
+        document.getElementById('btn-handoff').style.display = 'none';
+        document.getElementById('btn-record').style.display = 'none';
+        // Repurpose hangup as leave consultation for Agent 2
+        setStatus('In consultation (' + roomName + ')', 'in-call');
+        isMuted = false;
+        document.getElementById('btn-mute').textContent = 'Mute';
+        document.getElementById('btn-mute').className = 'btn btn-mute';
+        callSeconds = 0;
+        callTimer = setInterval(() => {
+            callSeconds++;
+            const m = String(Math.floor(callSeconds / 60)).padStart(2, '0');
+            const s = String(callSeconds % 60).padStart(2, '0');
+            document.getElementById('call-timer').textContent = m + ':' + s;
+        }, 1000);
+    }
+
+    function hideConsultControls() {
+        if (callTimer) { clearInterval(callTimer); callTimer = null; }
+        document.getElementById('call-controls').style.display = 'none';
+        document.getElementById('btn-hold').style.display = '';
+        document.getElementById('btn-transfer').style.display = '';
+        document.getElementById('btn-handoff').style.display = '';
+        document.getElementById('btn-record').style.display = '';
+        // Restore default transfer actions buttons
+        document.getElementById('transfer-actions').innerHTML =
+            '<button class="btn btn-complete" onclick="completeTransfer()">Complete Transfer</button>' +
+            '<button class="btn btn-cancel-transfer" style="margin-left:0.5rem" onclick="cancelTransfer()">Cancel</button>';
+    }
+
+    async function joinConsultRoom(roomName, token) {
+        const room = new Room({
+            audioCaptureDefaults: { autoGainControl: true, echoCancellation: true, noiseSuppression: true },
+        });
+        room.on(RoomEvent.TrackSubscribed, (track, pub, participant) => {
+            if (track.kind === Track.Kind.Audio) {
+                const el = track.attach();
+                el.autoplay = true;
+                el.classList.add('consult-audio');
+                document.body.appendChild(el);
+                log('Consult audio from ' + participant.identity);
+            }
+        });
+        room.on(RoomEvent.ParticipantConnected, (participant) => {
+            log(participant.identity + ' joined consultation');
+            document.getElementById('transfer-state-detail').textContent = participant.identity + ' joined';
+        });
+        room.on(RoomEvent.Disconnected, () => {
+            log('Disconnected from consult room');
+            document.querySelectorAll('.consult-audio').forEach(el => el.remove());
+            hideConsultControls();
+        });
+        await room.connect(livekitWsUrl, token);
+        await room.startAudio();
+        await room.localParticipant.setMicrophoneEnabled(true);
+        consultRoomConnection = room;
+        currentRoom = room;
+        currentRoomName = roomName;
+        showConsultControls(roomName, 'Consultation');
+    }
+
+    async function completeTransfer() {
+        if (!activeTransferSessionId) return;
+        document.getElementById('transfer-state-text').textContent = 'Completing transfer...';
+        isTransferring = false;
+        try {
+            const resp = await fetch(ORCHESTRATOR_URL + '/api/transfer/complete', {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify({ session_id: activeTransferSessionId }),
+            });
+            const data = await resp.json();
+            log('Transfer complete: ' + data.state);
+
+            if (consultRoomConnection) {
+                await consultRoomConnection.disconnect();
+                consultRoomConnection = null;
+            }
+            hideConsultControls();
+            currentRoom = null;
+            currentRoomName = null;
+
+            document.getElementById('transfer-state-text').textContent = 'Transfer complete';
+            document.getElementById('transfer-state-detail').textContent = 'Customer is now talking to the other agent';
+            document.getElementById('transfer-actions').style.display = 'none';
+
+            setTimeout(() => {
+                document.getElementById('transfer-panel').style.display = 'none';
+                cleanup();
+            }, 2000);
+        } catch (err) {
+            log('Complete error: ' + err.message);
+            document.getElementById('transfer-state-detail').textContent = 'Error: ' + err.message;
+        }
+        activeTransferSessionId = null;
+    }
+
+    async function cancelTransfer() {
+        if (!activeTransferSessionId) return;
+        document.getElementById('transfer-state-text').textContent = 'Cancelling...';
+        isTransferring = false;
+        try {
+            const resp = await fetch(ORCHESTRATOR_URL + '/api/transfer/cancel', {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify({ session_id: activeTransferSessionId }),
+            });
+            const data = await resp.json();
+            log('Transfer cancelled');
+
+            if (consultRoomConnection) {
+                await consultRoomConnection.disconnect();
+                consultRoomConnection = null;
+            }
+            hideConsultControls();
+            currentRoom = null;
+            currentRoomName = null;
+
+            document.getElementById('transfer-panel').style.display = 'none';
+            await answerCall(data.call_room, myAgentName);
+        } catch (err) {
+            log('Cancel error: ' + err.message);
+        }
+        activeTransferSessionId = null;
+    }
+
+    let agentWs = null;
+
+    function connectAgentWs() {
+        if (!myAgentId) return;
+        const wsUrl = ORCHESTRATOR_URL.replace('http', 'ws') + '/ws/agent/' + encodeURIComponent(myAgentId);
+        agentWs = new WebSocket(wsUrl);
+        agentWs.onmessage = (event) => {
+            const data = JSON.parse(event.data);
+            if (data.type === 'consult_invite' && !pendingConsult && !activeTransferSessionId) {
+                pendingConsult = data;
+                showConsultNotification(data);
+            } else if (data.type === 'transfer_complete' && pendingConsult) {
+                log('Transfer complete — joining call room: ' + data.call_room);
+                if (consultRoomConnection) {
+                    consultRoomConnection.disconnect();
+                    consultRoomConnection = null;
+                }
+                hideConsultControls();
+                currentRoom = null;
+                currentRoomName = null;
+                pendingConsult = null;
+                answerCall(data.call_room, myAgentName);
+            } else if (data.type === 'queue_offer') {
+                log('Queue offer received: ' + data.entry_id);
+                showQueueOffer(data);
+            } else if (data.type === 'queue_offer_expired') {
+                log('Queue offer expired');
+                hideQueueOffer();
+            } else if (data.type === 'queue_accepted') {
+                log('Queue accepted — joining room: ' + data.room_name);
+                hideQueueOffer();
+                answerCall(data.room_name, 'Transferred Call');
+            }
+        };
+        agentWs.onclose = () => {
+            setTimeout(connectAgentWs, 3000);
+        };
+        agentWs.onerror = () => { agentWs.close(); };
+    }
+
+    function showConsultNotification(data) {
+        document.getElementById('consult-notification').style.display = 'block';
+        document.getElementById('consult-title').textContent = 'Consultation from ' + data.agent1_id;
+        document.getElementById('consult-info').textContent = 'Call room: ' + data.call_room;
+    }
+
+    async function joinConsultation() {
+        if (!pendingConsult) return;
+        document.getElementById('consult-notification').style.display = 'none';
+        const data = pendingConsult;
+        try {
+            const room = new Room({
+                audioCaptureDefaults: { autoGainControl: true, echoCancellation: true, noiseSuppression: true },
+            });
+            room.on(RoomEvent.TrackSubscribed, (track, pub, participant) => {
+                if (track.kind === Track.Kind.Audio) {
+                    const el = track.attach();
+                    el.autoplay = true;
+                    el.classList.add('consult-audio');
+                    document.body.appendChild(el);
+                    log('Consult audio from ' + participant.identity);
+                }
+            });
+            room.on(RoomEvent.Disconnected, () => {
+                log('Consult room disconnected');
+                document.querySelectorAll('.consult-audio').forEach(el => el.remove());
+                hideConsultControls();
+                checkAndJoinCallRoom();
+            });
+            await room.connect(livekitWsUrl, data.agent2_token);
+            await room.startAudio();
+            await room.localParticipant.setMicrophoneEnabled(true);
+            consultRoomConnection = room;
+            currentRoom = room;
+            currentRoomName = data.consult_room;
+            log('Joined consultation: ' + data.consult_room);
+            showConsultControls(data.consult_room, 'Consultation with ' + data.agent1_id);
+            // Show take-over panel for Agent 2
+            document.getElementById('transfer-panel').style.display = 'block';
+            document.getElementById('transfer-heading').textContent = 'Customer on hold';
+            document.getElementById('agent-list-container').innerHTML = '';
+            document.getElementById('transfer-state').style.display = 'block';
+            document.getElementById('transfer-state-text').textContent = 'Consulting with ' + data.agent1_id;
+            document.getElementById('transfer-state-detail').textContent = 'Click below when ready to take the call';
+            document.getElementById('transfer-actions').style.display = 'block';
+            document.getElementById('transfer-actions').innerHTML =
+                '<button class="btn btn-complete" onclick="takeOverCall()">Take Over Call</button>' +
+                '<button class="btn btn-cancel-transfer" style="margin-left:0.5rem" onclick="hangup()">Leave</button>';
+        } catch (err) {
+            log('Join consult error: ' + err.message);
+            pendingConsult = null;
+        }
+    }
+
+    async function checkAndJoinCallRoom() {
+        if (!pendingConsult) return;
+        // WebSocket push handles the auto-join; this is a fallback if consult room closes
+        try {
+            const resp = await fetch(ORCHESTRATOR_URL + '/api/transfer/status?session_id=' + pendingConsult.session_id);
+            const data = await resp.json();
+            if (data.state === 'COMPLETED') {
+                log('Transfer complete — joining call room: ' + data.call_room);
+                const callRoom = data.call_room;
+                pendingConsult = null;
+                await answerCall(callRoom, myAgentName);
+            } else {
+                pendingConsult = null;
+                setStatus('Waiting for incoming calls...', 'connected');
+            }
+        } catch (err) {
+            log('Status check error: ' + err.message);
+            pendingConsult = null;
+        }
+    }
+
+    async function takeOverCall() {
+        if (!pendingConsult) return;
+        const sessionId = pendingConsult.session_id;
+        pendingConsult = null;
+        log('Taking over call...');
+        try {
+            const resp = await fetch(ORCHESTRATOR_URL + '/api/transfer/complete', {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify({ session_id: sessionId }),
+            });
+            const data = await resp.json();
+            log('Transfer complete: ' + data.state);
+            if (consultRoomConnection) {
+                await consultRoomConnection.disconnect();
+                consultRoomConnection = null;
+            }
+            hideConsultControls();
+            currentRoom = null;
+            currentRoomName = null;
+            document.getElementById('transfer-panel').style.display = 'none';
+            await answerCall(data.call_room, myAgentName);
+        } catch (err) {
+            log('Take over error: ' + err.message);
+        }
+    }
+
+    function declineConsultation() {
+        document.getElementById('consult-notification').style.display = 'none';
+        pendingConsult = null;
+    }
+
+    function log(msg) {
+        const el = document.getElementById('log');
+        const div = document.createElement('div');
+        div.textContent = `[${new Date().toLocaleTimeString()}] ${msg}`;
+        el.prepend(div);
+    }
+
+    function setStatus(text, cls) {
+        const el = document.getElementById('status');
+        el.textContent = text;
+        el.className = 'status ' + cls;
+    }
+
+    function extractCaller(roomName) {
+        const parts = roomName.split('_');
+        if (parts.length >= 2) return parts[1];
+        return 'Unknown';
+    }
+
+    function connectWS() {
+        const protocol = location.protocol === 'https:' ? 'wss:' : 'ws:';
+        ws = new WebSocket(`${protocol}//${location.host}/ws/rooms`);
+
+        ws.onopen = () => {
+            setStatus('Waiting for incoming calls...', 'connected');
+            log('Connected to server');
+        };
+
+        ws.onmessage = (event) => {
+            const data = JSON.parse(event.data);
+            if (data.type === 'new_room') {
+                log(`Incoming call: ${data.room}`);
+                showIncomingCall(data.room);
+            }
+        };
+
+        ws.onclose = () => {
+            setStatus('Disconnected from server', 'disconnected');
+            log('Disconnected, reconnecting in 3s...');
+            setTimeout(connectWS, 3000);
+        };
+
+        ws.onerror = () => { ws.close(); };
+    }
+
+    function showIncomingCall(roomName) {
+        if (currentRoom) return;
+        const container = document.getElementById('incoming-calls');
+        if (document.getElementById('call-' + roomName)) return;
+
+        const caller = extractCaller(roomName);
+        const card = document.createElement('div');
+        card.className = 'call-card';
+        card.id = 'call-' + roomName;
+        card.innerHTML = `
+            <div class="caller">Incoming: ${caller}</div>
+            <div class="room-name">${roomName}</div>
+            <button class="btn btn-answer" onclick="answerCall('${roomName}')">Answer</button>
+            <button class="btn btn-hangup" onclick="dismissCall('${roomName}')">Dismiss</button>
+        `;
+        container.appendChild(card);
+
+        setTimeout(() => {
+            const el = document.getElementById('call-' + roomName);
+            if (el) el.remove();
+        }, 30000);
+    }
+
+    function dismissCall(roomName) {
+        const el = document.getElementById('call-' + roomName);
+        if (el) el.remove();
+    }
+
+    async function answerCall(roomName, displayName) {
+        if (currentRoom) return;
+
+        document.getElementById('incoming-calls').innerHTML = '';
+        setStatus('Connecting to call...', 'connected');
+        log(`Joining room: ${roomName}`);
+
+        try {
+            // Remove AI agent before human joins
+            const removeResp = await fetch(`/api/remove-ai-agent?room=${encodeURIComponent(roomName)}`, { method: 'POST' });
+            const removeData = await removeResp.json();
+            if (removeData.removed && removeData.removed.length > 0) {
+                log('Removed AI agent: ' + removeData.removed.join(', '));
+            }
+
+            const identity = myAgentId || 'browser-agent';
+            const resp = await fetch(`/api/token?room=${encodeURIComponent(roomName)}&identity=${encodeURIComponent(identity)}`);
+            const { token, url } = await resp.json();
+
+            const room = new Room({
+                audioCaptureDefaults: { autoGainControl: true, echoCancellation: true, noiseSuppression: true },
+            });
+
+            room.on(RoomEvent.TrackSubscribed, (track, publication, participant) => {
+                if (track.kind === Track.Kind.Audio) {
+                    const el = track.attach();
+                    el.autoplay = true;
+                    el.setAttribute('playsinline', '');
+                    el.volume = 1.0;
+                    document.body.appendChild(el);
+                    el.play().catch(err => log(`Audio play failed: ${err.message}`));
+                    log(`Audio track from ${participant.identity}`);
+                }
+            });
+
+            room.on(RoomEvent.TrackMuted, (publication, participant) => {
+                log(`${participant.identity} muted`);
+            });
+
+            room.on(RoomEvent.TrackUnmuted, (publication, participant) => {
+                log(`${participant.identity} unmuted`);
+            });
+
+            room.on(RoomEvent.ParticipantDisconnected, (participant) => {
+                log(`${participant.identity} left`);
+                if (participant.identity.startsWith('sip_') || participant.identity.startsWith('sip-caller-')) {
+                    hangup();
+                }
+            });
+
+            room.on(RoomEvent.Disconnected, () => {
+                log('Disconnected from room');
+                if (!isTransferring) cleanup();
+            });
+
+            await room.connect(url, token);
+            await room.startAudio();
+            await room.localParticipant.setMicrophoneEnabled(true);
+
+            for (const p of room.remoteParticipants.values()) {
+                log('Remote participant: ' + p.identity + ' (tracks: ' + p.audioTrackPublications.size + ')');
+                for (const pub of p.audioTrackPublications.values()) {
+                    if (pub.track && pub.isSubscribed) {
+                        const el = pub.track.attach();
+                        el.autoplay = true;
+                        el.volume = 1.0;
+                        document.body.appendChild(el);
+                        el.play().catch(err => log('Audio play failed: ' + err.message));
+                        log('Attached existing audio from ' + p.identity);
+                    }
+                }
+            }
+
+            currentRoom = room;
+            currentRoomName = roomName;
+            const caller = displayName || extractCaller(roomName);
+            document.getElementById('active-caller').textContent = caller;
+            document.getElementById('active-room').textContent = roomName;
+            document.getElementById('call-controls').style.display = 'block';
+            setStatus(`In call with ${caller}`, 'in-call');
+
+            callSeconds = 0;
+            callTimer = setInterval(() => {
+                callSeconds++;
+                const m = String(Math.floor(callSeconds / 60)).padStart(2, '0');
+                const s = String(callSeconds % 60).padStart(2, '0');
+                document.getElementById('call-timer').textContent = `${m}:${s}`;
+            }, 1000);
+
+            log('Call connected');
+        } catch (err) {
+            log(`Error: ${err.message}`);
+            setStatus('Failed to connect', 'disconnected');
+            cleanup();
+        }
+    }
+
+    function toggleMute() {
+        if (!currentRoom) return;
+        isMuted = !isMuted;
+        currentRoom.localParticipant.setMicrophoneEnabled(!isMuted);
+        const btn = document.getElementById('btn-mute');
+        btn.textContent = isMuted ? 'Unmute' : 'Mute';
+        btn.className = 'btn btn-mute' + (isMuted ? ' muted' : '');
+        log(isMuted ? 'Muted' : 'Unmuted');
+    }
+
+    function setRemoteAudioMuted(muted) {
+        document.querySelectorAll('audio:not(#playback-audio)').forEach(el => {
+            el.volume = muted ? 0 : 1;
+        });
+    }
+
+    async function toggleHold() {
+        if (!currentRoom || !currentRoomName) return;
+        const btn = document.getElementById('btn-hold');
+        if (btn.disabled) return;
+
+        if (!isOnHold) {
+            btn.textContent = 'Holding...';
+            btn.disabled = true;
+            btn.className = 'btn btn-hold holding';
+            try {
+                currentRoom.localParticipant.setMicrophoneEnabled(false);
+                setRemoteAudioMuted(true);
+                isMuted = true;
+                document.getElementById('btn-mute').textContent = 'Unmute';
+                document.getElementById('btn-mute').className = 'btn btn-mute muted';
+
+                const resp = await fetch(`/api/ingress/start?room=${encodeURIComponent(currentRoomName)}`, { method: 'POST' });
+                const data = await resp.json();
+                if (data.ok) {
+                    currentIngressId = data.ingress_id;
+                    isOnHold = true;
+                    log(`Hold music ingress created (${data.ingress_id})`);
+
+                    const waitForHoldMusic = () => new Promise((resolve) => {
+                        const check = () => {
+                            for (const p of currentRoom.remoteParticipants.values()) {
+                                if (p.identity.startsWith('hold-music') && p.audioTrackPublications.size > 0) {
+                                    return resolve('playing');
+                                }
+                            }
+                        };
+                        check();
+                        const onTrack = (track, pub, participant) => {
+                            if (participant.identity.startsWith('hold-music')) {
+                                cleanup();
+                                resolve('track');
+                            }
+                        };
+                        const cleanup = () => {
+                            currentRoom.off(RoomEvent.TrackSubscribed, onTrack);
+                            clearInterval(poll);
+                            clearTimeout(timeout);
+                        };
+                        currentRoom.on(RoomEvent.TrackSubscribed, onTrack);
+                        const poll = setInterval(check, 500);
+                        const timeout = setTimeout(() => { cleanup(); resolve('timeout'); }, 10000);
+                    });
+
+                    const source = await waitForHoldMusic();
+                    btn.textContent = 'Unhold';
+                    btn.disabled = false;
+                    log(`Hold music active (${source})`);
+                } else {
+                    log(`Hold failed: ${data.error || JSON.stringify(data)}`);
+                    currentRoom.localParticipant.setMicrophoneEnabled(true);
+                    setRemoteAudioMuted(false);
+                    isMuted = false;
+                    document.getElementById('btn-mute').textContent = 'Mute';
+                    document.getElementById('btn-mute').className = 'btn btn-mute';
+                    btn.textContent = 'Hold';
+                    btn.className = 'btn btn-hold';
+                    btn.disabled = false;
+                }
+            } catch (err) {
+                log(`Hold error: ${err.message}`);
+                currentRoom.localParticipant.setMicrophoneEnabled(true);
+                setRemoteAudioMuted(false);
+                isMuted = false;
+                document.getElementById('btn-mute').textContent = 'Mute';
+                document.getElementById('btn-mute').className = 'btn btn-mute';
+                btn.textContent = 'Hold';
+                btn.className = 'btn btn-hold';
+                btn.disabled = false;
+            }
+        } else {
+            btn.textContent = 'Stopping...';
+            btn.disabled = true;
+            try {
+                if (currentIngressId) {
+                    await fetch(`/api/ingress/stop?ingress_id=${encodeURIComponent(currentIngressId)}`, { method: 'POST' });
+                }
+                currentRoom.localParticipant.setMicrophoneEnabled(true);
+                setRemoteAudioMuted(false);
+                log('Hold music stopped');
+            } catch (err) {
+                log(`Unhold error: ${err.message}`);
+            }
+            isOnHold = false;
+            isMuted = false;
+            currentIngressId = null;
+            document.getElementById('btn-mute').textContent = 'Mute';
+            document.getElementById('btn-mute').className = 'btn btn-mute';
+            btn.textContent = 'Hold';
+            btn.className = 'btn btn-hold';
+            btn.disabled = false;
+        }
+    }
+
+    function openHandoffPanel() {
+        if (!currentRoomName) return;
+        const panel = document.getElementById('handoff-panel');
+        panel.style.display = 'block';
+        document.getElementById('handoff-number').value = '';
+        document.getElementById('handoff-name').value = '';
+        const statusEl = document.getElementById('handoff-status');
+        statusEl.style.display = 'none';
+        const select = document.getElementById('handoff-trunk');
+        const outboundSelect = document.getElementById('outbound-trunk');
+        select.innerHTML = outboundSelect.innerHTML;
+    }
+
+    function closeHandoffPanel() {
+        document.getElementById('handoff-panel').style.display = 'none';
+    }
+
+    async function dialHandoff() {
+        const trunkId = document.getElementById('handoff-trunk').value;
+        const number = document.getElementById('handoff-number').value.trim();
+        const name = document.getElementById('handoff-name').value.trim() || 'External';
+        const btn = document.getElementById('btn-dial-handoff');
+        const statusEl = document.getElementById('handoff-status');
+
+        if (!trunkId || !number || !currentRoomName) {
+            statusEl.textContent = 'Select a trunk and enter a number';
+            statusEl.className = 'handoff-status error';
+            return;
+        }
+
+        btn.disabled = true;
+        btn.textContent = 'Dialing...';
+        statusEl.textContent = 'Dialing ' + number + '...';
+        statusEl.className = 'handoff-status dialing';
+
+        try {
+            const resp = await fetch('/api/live-handoff', {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify({
+                    room: currentRoomName,
+                    trunk_id: trunkId,
+                    to_number: number,
+                    name: name,
+                }),
+            });
+            const data = await resp.json();
+            if (data.ok) {
+                statusEl.textContent = name + ' (' + number + ') connected';
+                statusEl.className = 'handoff-status success';
+                log('Live handoff: ' + number + ' joined room');
+                setTimeout(closeHandoffPanel, 2000);
+            } else {
+                statusEl.textContent = 'Failed: ' + data.error;
+                statusEl.className = 'handoff-status error';
+                log('Handoff failed: ' + data.error);
+            }
+        } catch (err) {
+            statusEl.textContent = 'Error: ' + err.message;
+            statusEl.className = 'handoff-status error';
+            log('Handoff error: ' + err.message);
+        }
+        btn.disabled = false;
+        btn.textContent = 'Dial';
+    }
+
+    async function toggleRecording() {
+        if (!currentRoomName) return;
+        const btn = document.getElementById('btn-record');
+        const indicator = document.getElementById('rec-indicator');
+
+        if (!isRecording) {
+            btn.textContent = 'Starting...';
+            btn.disabled = true;
+            try {
+                const resp = await fetch(`/api/egress/start?room=${encodeURIComponent(currentRoomName)}`, { method: 'POST' });
+                const data = await resp.json();
+                if (data.egress_id) {
+                    currentEgressId = data.egress_id;
+                    isRecording = true;
+                    btn.textContent = 'Stop Rec';
+                    btn.className = 'btn btn-record recording';
+                    indicator.className = 'rec-indicator active';
+                    log(`Recording started (${data.egress_id})`);
+                } else {
+                    log(`Recording failed: ${JSON.stringify(data)}`);
+                    btn.textContent = 'Record';
+                }
+            } catch (err) {
+                log(`Recording error: ${err.message}`);
+                btn.textContent = 'Record';
+            }
+            btn.disabled = false;
+        } else {
+            btn.textContent = 'Stopping...';
+            btn.disabled = true;
+            try {
+                await fetch(`/api/egress/stop?egress_id=${encodeURIComponent(currentEgressId)}`, { method: 'POST' });
+                log('Recording stopped');
+            } catch (err) {
+                log(`Stop recording error: ${err.message}`);
+            }
+            isRecording = false;
+            currentEgressId = null;
+            btn.textContent = 'Record';
+            btn.className = 'btn btn-record';
+            btn.disabled = false;
+            indicator.className = 'rec-indicator';
+            setTimeout(loadRecordings, 2000);
+        }
+    }
+
+    async function hangup() {
+        // If in a consult room (not a real call), just disconnect
+        if (consultRoomConnection) {
+            log('Leaving consultation');
+            await consultRoomConnection.disconnect();
+            consultRoomConnection = null;
+            hideConsultControls();
+            currentRoom = null;
+            currentRoomName = null;
+            pendingConsult = null;
+            document.getElementById('transfer-panel').style.display = 'none';
+            activeTransferSessionId = null;
+            setStatus('Waiting for incoming calls...', 'connected');
+            return;
+        }
+        if (isOnHold && currentIngressId) {
+            try {
+                await fetch(`/api/ingress/stop?ingress_id=${encodeURIComponent(currentIngressId)}`, { method: 'POST' });
+                log('Hold music stopped');
+            } catch (e) {}
+        }
+        if (isRecording && currentEgressId) {
+            try {
+                await fetch(`/api/egress/stop?egress_id=${encodeURIComponent(currentEgressId)}`, { method: 'POST' });
+                log('Recording stopped');
+            } catch (e) {}
+        }
+        if (currentRoom) {
+            log('Hanging up');
+            const roomName = currentRoomName;
+            await currentRoom.disconnect();
+            if (roomName) {
+                await fetch(`/api/hangup?room=${encodeURIComponent(roomName)}`, { method: 'POST' });
+                log('Room deleted, SIP call terminated');
+            }
+        }
+        cleanup();
+        setTimeout(loadRecordings, 3000);
+    }
+
+    function cleanup() {
+        if (callTimer) { clearInterval(callTimer); callTimer = null; }
+        isTransferring = false;
+        currentRoom = null;
+        currentRoomName = null;
+        currentEgressId = null;
+        currentIngressId = null;
+        isMuted = false;
+        isRecording = false;
+        isOnHold = false;
+        document.getElementById('call-controls').style.display = 'none';
+        document.getElementById('btn-mute').textContent = 'Mute';
+        document.getElementById('btn-mute').className = 'btn btn-mute';
+        document.getElementById('btn-hold').textContent = 'Hold';
+        document.getElementById('btn-hold').className = 'btn btn-hold';
+        document.getElementById('btn-record').textContent = 'Record';
+        document.getElementById('btn-record').className = 'btn btn-record';
+        document.getElementById('rec-indicator').className = 'rec-indicator';
+        document.querySelectorAll('audio:not(#playback-audio)').forEach(el => el.remove());
+        // Transfer cleanup
+        document.getElementById('transfer-panel').style.display = 'none';
+        document.getElementById('handoff-panel').style.display = 'none';
+        hideQueueOffer();
+        activeTransferSessionId = null;
+        setStatus('Waiting for incoming calls...', 'connected');
+    }
+
+    function formatSize(bytes) {
+        if (bytes < 1024) return bytes + ' B';
+        if (bytes < 1024 * 1024) return (bytes / 1024).toFixed(1) + ' KB';
+        return (bytes / (1024 * 1024)).toFixed(1) + ' MB';
+    }
+
+    async function loadRecordings() {
+        const list = document.getElementById('recordings-list');
+        try {
+            const resp = await fetch('/api/recordings');
+            const data = await resp.json();
+            if (!data.files || data.files.length === 0) {
+                list.innerHTML = '<div style="color:#666; font-size:0.85rem; padding:0.5rem">No recordings yet</div>';
+                return;
+            }
+            list.innerHTML = data.files.map(f => `
+                <div class="recording-item">
+                    <div class="info">
+                        <div class="name">${f.name}</div>
+                        <div class="meta">${formatSize(f.size)} &middot; ${new Date(f.modified * 1000).toLocaleString()}</div>
+                    </div>
+                    <div class="actions">
+                        <button class="btn-sm btn-play" onclick="playRecording('${f.name}')">Play</button>
+                        <a href="/api/recordings/${encodeURIComponent(f.name)}" download class="btn-sm btn-download" style="text-decoration:none; display:inline-block; text-align:center;">Download</a>
+                    </div>
+                </div>
+            `).join('');
+        } catch (err) {
+            list.innerHTML = `<div style="color:#e94560; font-size:0.85rem">${err.message}</div>`;
+        }
+    }
+
+    function playRecording(name) {
+        const audio = document.getElementById('playback-audio');
+        audio.src = `/api/recordings/${encodeURIComponent(name)}`;
+        audio.style.display = 'block';
+        audio.controls = true;
+        audio.play();
+        log(`Playing: ${name}`);
+    }
+
+    async function loadTrunks() {
+        const select = document.getElementById('outbound-trunk');
+        try {
+            const resp = await fetch('/api/outbound-trunks');
+            const data = await resp.json();
+            if (!data.trunks || data.trunks.length === 0) {
+                select.innerHTML = '<option value="">No trunks available</option>';
+                return;
+            }
+            select.innerHTML = data.trunks.map(t =>
+                `<option value="${t.id}">${t.name || t.id} (${t.numbers.join(', ') || t.address})</option>`
+            ).join('');
+        } catch (err) {
+            select.innerHTML = '<option value="">Failed to load trunks</option>';
+            log(`Trunk load error: ${err.message}`);
+        }
+    }
+
+    async function makeOutboundCall() {
+        const trunkId = document.getElementById('outbound-trunk').value;
+        const number = document.getElementById('outbound-number').value.trim();
+        const name = document.getElementById('outbound-name').value.trim() || 'Customer';
+        const btn = document.getElementById('btn-outbound');
+        const status = document.getElementById('outbound-status');
+
+        if (!trunkId) {
+            status.textContent = 'Select a SIP trunk';
+            status.className = 'outbound-status error';
+            return;
+        }
+        if (!number) {
+            status.textContent = 'Enter a phone number';
+            status.className = 'outbound-status error';
+            return;
+        }
+
+        btn.disabled = true;
+        btn.textContent = 'Calling...';
+        status.textContent = `Dialing ${number}...`;
+        status.className = 'outbound-status calling';
+
+        try {
+            const resp = await fetch('/api/outbound-call', {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify({ trunk_id: trunkId, to_number: number, customer_name: name }),
+            });
+            const data = await resp.json();
+            if (data.ok) {
+                status.textContent = `Ringing ${data.to}...`;
+                status.className = 'outbound-status success';
+                log(`Outbound call to ${data.to} (room: ${data.room})`);
+                await answerCall(data.room, `${name} (${number})`);
+                status.className = 'outbound-status';
+                status.style.display = 'none';
+            } else {
+                status.textContent = `Failed: ${data.error}`;
+                status.className = 'outbound-status error';
+                log(`Outbound call failed: ${data.error}`);
+            }
+        } catch (err) {
+            status.textContent = `Error: ${err.message}`;
+            status.className = 'outbound-status error';
+            log(`Outbound call error: ${err.message}`);
+        }
+        btn.disabled = false;
+        btn.textContent = 'Call';
+    }
+
+    connectWS();
+    loadRecordings();
+    loadTrunks();
+    </script>
+</body>
+</html>

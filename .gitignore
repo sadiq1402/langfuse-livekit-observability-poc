@@ -1,0 +1,8 @@
+.env
+docs/
+tests/
+*.zip
+*.log
+*.sh
+req.txt
+__pycache__/
